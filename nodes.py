@@ -1677,6 +1677,21 @@ class ExtractFluxLoRA:
      
         return (outpath,)
 
+class ComfyRootDir:
+    @classmethod
+    def INPUT_TYPES(s):
+        return {"required": {}}
+
+    RETURN_TYPES = ("STRING", )
+    RETURN_NAMES = ("root_dir", )
+    FUNCTION = "get_root_dir"
+    CATEGORY = "FluxTrainer"
+    DESCRIPTION = "Outputs the absolute path of the current ComfyUI installation with a trailing slash, so directory names like 'models' or 'input' can be appended directly."
+
+    def get_root_dir(self):
+        root_dir = os.path.join(folder_paths.base_path, "")
+        return (root_dir, )
+
 NODE_CLASS_MAPPINGS = {
     "InitFluxLoRATraining": InitFluxLoRATraining,
     "InitFluxTraining": InitFluxTraining,
@@ -1701,6 +1716,7 @@ NODE_CLASS_MAPPINGS = {
     "TrainDatasetRegularization": TrainDatasetRegularization,
     "FluxTrainAndValidateLoop": FluxTrainAndValidateLoop,
     "OptimizerConfigProdigyPlusScheduleFree": OptimizerConfigProdigyPlusScheduleFree,
+    "ComfyRootDir": ComfyRootDir,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "InitFluxLoRATraining": "Init Flux LoRA Training",
@@ -1726,4 +1742,5 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "TrainDatasetRegularization": "Train Dataset Regularization",
     "FluxTrainAndValidateLoop": "Flux Train And Validate Loop",
     "OptimizerConfigProdigyPlusScheduleFree": "Optimizer Config ProdigyPlusScheduleFree",
+    "ComfyRootDir": "Comfy Root Dir",
 }
