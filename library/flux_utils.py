@@ -61,6 +61,7 @@ def load_flow_model(
         }
     info = model.load_state_dict(sd, strict=False, assign=True)
     logger.info(f"Loaded Flux: {info}")
+    _assert_no_meta_params(model, "Flux model")
     return model
 
 
@@ -75,7 +76,46 @@ def load_ae(
     sd = load_safetensors(ckpt_path, device=str(device), disable_mmap=disable_mmap, dtype=dtype)
     info = ae.load_state_dict(sd, strict=False, assign=True)
     logger.info(f"Loaded AE: {info}")
+    _assert_no_meta_params(ae, "AutoEncoder (VAE)")
     return ae
+
+
+def _align_state_dict_keys(model: torch.nn.Module, sd: dict) -> dict:
+    """Remap checkpoint keys so they match the model's expected keys.
+
+    Handles transformers versions that changed whether CLIPTextModel params are
+    prefixed with "text_model.". Only remaps when there is no overlap with the
+    model's keys, so an already-matching checkpoint is returned unchanged.
+    """
+    model_keys = set(model.state_dict().keys())
+    if any(k in model_keys for k in sd):
+        return sd  # already aligned
+
+    stripped = {(k[len("text_model."):] if k.startswith("text_model.") else k): v for k, v in sd.items()}
+    if any(k in model_keys for k in stripped):
+        return stripped
+
+    prefixed = {(k if k.startswith("text_model.") else "text_model." + k): v for k, v in sd.items()}
+    if any(k in model_keys for k in prefixed):
+        return prefixed
+
+    return sd  # give up; strict=False load + meta guard will surface the problem
+
+
+def _assert_no_meta_params(model: torch.nn.Module, model_name: str) -> None:
+    """Fail loudly if any param is still on the meta device after loading.
+
+    These models are built on the meta device and filled via load_state_dict(strict=False),
+    so a key-name mismatch silently leaves params unloaded and only crashes much later at
+    .to(device) with "Cannot copy out of meta tensor".
+    """
+    remaining_meta = [n for n, p in model.named_parameters() if p.is_meta]
+    if remaining_meta:
+        raise RuntimeError(
+            f"{model_name} failed to load: {len(remaining_meta)} params still on the meta "
+            f"device (e.g. {remaining_meta[:3]}). The checkpoint key names do not match the "
+            f"model built by this library/transformers version."
+        )
 
 
 def load_clip_l(ckpt_path: str, dtype: torch.dtype, device: Union[str, torch.device], disable_mmap: bool = False) -> CLIPTextModel:
@@ -174,8 +214,14 @@ def load_clip_l(ckpt_path: str, dtype: torch.dtype, device: Union[str, torch.dev
 
     logger.info(f"Loading state dict from {ckpt_path}")
     sd = load_safetensors(ckpt_path, device=str(device), disable_mmap=disable_mmap, dtype=dtype)
+    # Different transformers versions build CLIPTextModel with different key prefixes
+    # (with or without a leading "text_model."). Align the checkpoint keys to what this
+    # model actually expects, otherwise strict=False silently leaves params on the meta
+    # device and training later crashes with "Cannot copy out of meta tensor".
+    sd = _align_state_dict_keys(clip, sd)
     info = clip.load_state_dict(sd, strict=False, assign=True)
     logger.info(f"Loaded CLIP: {info}")
+    _assert_no_meta_params(clip, "CLIP text encoder")
     return clip
 
 
@@ -224,6 +270,7 @@ def load_t5xxl(
     sd = load_safetensors(ckpt_path, device=str(device), disable_mmap=disable_mmap, dtype=dtype)
     info = t5xxl.load_state_dict(sd, strict=False, assign=True)
     logger.info(f"Loaded T5xxl: {info}")
+    _assert_no_meta_params(t5xxl, "T5xxl text encoder")
     return t5xxl
 
 
